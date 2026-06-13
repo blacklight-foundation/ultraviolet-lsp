@@ -1,0 +1,129 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x86_64
+            os: windows-latest
+            target-profile: x86_64-win64
+            compiler-build-dir: windows
+            configure-args: -G "Ninja Multi-Config"
+            cmake-config: --config Release
+            ctest-config: -C Release
+            server-path: install/bin/uv-lsp.exe
+          - name: linux-x86_64
+            os: ubuntu-24.04
+            target-profile: x86_64-sysv
+            compiler-build-dir: linux
+            configure-args: -DCMAKE_BUILD_TYPE=Release
+            cmake-config: --config Release
+            ctest-config: -C Release
+            server-path: install/bin/uv-lsp
+          - name: macos-aarch64
+            os: macos-15
+            target-profile: aarch64-darwin
+            compiler-build-dir: macos
+            configure-args: >-
+              -DCMAKE_BUILD_TYPE=Release
+              -DCMAKE_OSX_ARCHITECTURES=arm64
+              -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+            cmake-config: --config Release
+            ctest-config: -C Release
+            server-path: install/bin/uv-lsp
+    steps:
+      - name: Checkout LSP
+        uses: actions/checkout@v4
+        with:
+          path: ultraviolet-lsp
+
+      - name: Checkout compiler
+        uses: actions/checkout@v4
+        with:
+          repository: blacklight-foundation/ultraviolet
+          path: ultraviolet
+
+      - name: Restore compiler extern payloads
+        run: >-
+          python ultraviolet/Tools/FetchTargetExterns.py
+          --target-profile ${{ matrix.target-profile }}
+
+      - name: Configure compiler
+        working-directory: ultraviolet/Bootstrap/Ultraviolet
+        run: >-
+          cmake -S .
+          -B build/${{ matrix.compiler-build-dir }}
+          ${{ matrix.configure-args }}
+
+      - name: Build compiler dependency libraries
+        working-directory: ultraviolet/Bootstrap/Ultraviolet
+        run: >-
+          cmake --build
+          build/${{ matrix.compiler-build-dir }}
+          ${{ matrix.cmake-config }}
+          --target uv_tooling
+
+      - name: Configure LSP
+        working-directory: ultraviolet-lsp
+        run: >-
+          cmake -S .
+          -B build
+          ${{ matrix.configure-args }}
+          -DULTRAVIOLET_REPO=../ultraviolet
+          -DULTRAVIOLET_BUILD_DIR=../ultraviolet/Bootstrap/Ultraviolet/build/${{ matrix.compiler-build-dir }}
+
+      - name: Build LSP
+        working-directory: ultraviolet-lsp
+        run: >-
+          cmake --build build
+          ${{ matrix.cmake-config }}
+          --target uv-lsp
+
+      - name: Test LSP
+        working-directory: ultraviolet-lsp
+        run: >-
+          ctest --test-dir build
+          ${{ matrix.ctest-config }}
+          --output-on-failure
+
+      - name: Install LSP
+        working-directory: ultraviolet-lsp
+        run: >-
+          cmake --install build
+          ${{ matrix.cmake-config }}
+          --prefix install
+
+      - name: Verify installed LSP
+        working-directory: ultraviolet-lsp
+        run: ${{ matrix.server-path }} --version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 25
+          cache: npm
+          cache-dependency-path: ultraviolet-lsp/adapters/vscode/package-lock.json
+
+      - name: Install VS Code extension dependencies
+        working-directory: ultraviolet-lsp/adapters/vscode
+        run: npm ci
+
+      - name: Test VS Code extension
+        working-directory: ultraviolet-lsp/adapters/vscode
+        run: npm test
+
+      - name: Validate editor adapters
+        working-directory: ultraviolet-lsp
+        run: python tests/validate_adapters.py
+
+      - name: Package VS Code extension
+        working-directory: ultraviolet-lsp/adapters/vscode
+        run: npm run package

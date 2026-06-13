@@ -1,0 +1,88 @@
+{
+  "name": "ultraviolet-language",
+  "displayName": "Ultraviolet Language",
+  "description": "Language Server Protocol integration for the Ultraviolet programming language.",
+  "version": "0.1.0",
+  "publisher": "blacklight-foundation",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/blacklight-foundation/ultraviolet-lsp.git",
+    "directory": "adapters/vscode"
+  },
+  "engines": {
+    "vscode": "^1.120.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:ultraviolet",
+    "workspaceContains:Ultraviolet.toml"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "compile": "tsc -p . --noEmit",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --sourcemap --outfile=out/extension.js",
+    "stage:server": "node scripts/stage-server.js",
+    "verify:package": "node scripts/verify-package.js",
+    "test:unit": "esbuild test/serverResolver.test.ts --bundle --platform=node --format=cjs --external:vscode --outfile=out/test/serverResolver.test.cjs && node --test out/test/serverResolver.test.cjs",
+    "test": "npm run compile && npm run test:unit",
+    "package:vsix": "vsce package && npm run verify:package",
+    "watch": "tsc -watch -p .",
+    "package": "npm run compile && npm run bundle && npm run stage:server && npm run package:vsix"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "ultraviolet.restartLanguageServer",
+        "title": "Ultraviolet: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "Ultraviolet",
+      "properties": {
+        "ultraviolet.languageServer.path": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute path to uv-lsp. Leave empty for automatic discovery."
+        },
+        "ultraviolet.languageServer.targetProfile": {
+          "type": "string",
+          "default": "",
+          "description": "Optional target profile read through LSP workspace configuration."
+        }
+      }
+    },
+    "languages": [
+      {
+        "id": "ultraviolet",
+        "aliases": [
+          "Ultraviolet",
+          "ultraviolet"
+        ],
+        "extensions": [
+          ".uv"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ultraviolet",
+        "scopeName": "source.ultraviolet",
+        "path": "./syntaxes/ultraviolet.tmLanguage.json"
+      }
+    ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^10.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.3",
+    "@types/vscode": "^1.120.0",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.1",
+    "typescript": "^6.0.3"
+  }
+}

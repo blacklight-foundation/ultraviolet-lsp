@@ -1,0 +1,44 @@
+%YAML 1.2
+---
+name: Ultraviolet
+file_extensions:
+  - uv
+scope: source.ultraviolet
+contexts:
+  main:
+    - match: '//.*$'
+      scope: comment.line.double-slash.ultraviolet
+    - match: '"'
+      scope: punctuation.definition.string.begin.ultraviolet
+      push: double_quoted_string
+    - match: "'"
+      scope: punctuation.definition.string.begin.ultraviolet
+      push: single_quoted_string
+    - match: '\b(?:0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9_]+)?)\b'
+      scope: constant.numeric.ultraviolet
+    - match: '\b(?:if|else|loop|break|continue|return|defer|sync|race|async|await|yield)\b'
+      scope: keyword.control.ultraviolet
+    - match: '\b(?:public|internal|private|procedure|record|class|modal|enum|state|let|var|const|using|import|extern|derive)\b'
+      scope: keyword.declaration.ultraviolet
+    - match: '\b(?:is|as|move|unsafe|shared|unique)\b'
+      scope: keyword.operator.ultraviolet
+    - match: '\b(?:true|false|null)\b'
+      scope: constant.language.ultraviolet
+    - match: '\b(?:bool|bytes|char|f32|f64|i8|i16|i32|i64|isize|string|u8|u16|u32|u64|usize)\b'
+      scope: storage.type.primitive.ultraviolet
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.ultraviolet
+  double_quoted_string:
+    - meta_scope: string.quoted.double.ultraviolet
+    - match: '\\.'
+      scope: constant.character.escape.ultraviolet
+    - match: '"'
+      scope: punctuation.definition.string.end.ultraviolet
+      pop: true
+  single_quoted_string:
+    - meta_scope: string.quoted.single.ultraviolet
+    - match: '\\.'
+      scope: constant.character.escape.ultraviolet
+    - match: "'"
+      scope: punctuation.definition.string.end.ultraviolet
+      pop: true

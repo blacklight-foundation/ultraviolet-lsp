@@ -1,0 +1,6 @@
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <platform.lsp.serverSupportProvider
+        implementation="foundation.blacklight.ultraviolet.UltravioletLspServerSupportProvider"/>
+  </extensions>
+</idea-plugin>

@@ -1,0 +1,22 @@
+<idea-plugin>
+  <id>foundation.blacklight.ultraviolet</id>
+  <name>Ultraviolet</name>
+  <vendor>Blacklight Foundation</vendor>
+  <description>Ultraviolet language support backed by uv-lsp.</description>
+
+  <depends>com.intellij.modules.platform</depends>
+  <depends optional="true" config-file="lsp.xml">com.intellij.modules.lsp</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <fileType
+        name="Ultraviolet"
+        language="Ultraviolet"
+        implementationClass="foundation.blacklight.ultraviolet.UltravioletFileType"
+        fieldName="INSTANCE"
+        extensions="uv"/>
+    <applicationConfigurable
+        id="foundation.blacklight.ultraviolet.settings"
+        displayName="Ultraviolet"
+        instance="foundation.blacklight.ultraviolet.UltravioletSettingsConfigurable"/>
+  </extensions>
+</idea-plugin>

@@ -1,0 +1,10 @@
+{
+    "server_path": "",
+    "target_profile": "",
+    "command": [
+        "$server_path",
+        "--stdio"
+    ],
+    "selector": "source.ultraviolet",
+    "settings": {}
+}

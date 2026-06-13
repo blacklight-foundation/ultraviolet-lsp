@@ -1,0 +1,106 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Ultraviolet",
+  "scopeName": "source.ultraviolet",
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.ultraviolet",
+          "match": "//!.*$"
+        },
+        {
+          "name": "comment.line.documentation.ultraviolet",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.ultraviolet",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.ultraviolet",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.ultraviolet",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.ultraviolet",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.ultraviolet",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.ultraviolet",
+          "match": "\\b(?:0x[0-9A-Fa-f_]+|0b[01_]+|[0-9][0-9_]*(?:\\.[0-9_]+)?)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.ultraviolet",
+          "match": "\\b(?:if|else|loop|break|continue|return|defer|sync|race|async|await|yield)\\b"
+        },
+        {
+          "name": "keyword.declaration.ultraviolet",
+          "match": "\\b(?:public|internal|private|procedure|record|class|modal|enum|state|let|var|const|using|import|extern|derive)\\b"
+        },
+        {
+          "name": "keyword.operator.ultraviolet",
+          "match": "\\b(?:is|as|move|unsafe|shared|unique)\\b"
+        },
+        {
+          "name": "constant.language.ultraviolet",
+          "match": "\\b(?:true|false|null)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.ultraviolet",
+          "match": "\\b(?:bool|bytes|char|f32|f64|i8|i16|i32|i64|isize|string|u8|u16|u32|u64|usize)\\b"
+        },
+        {
+          "name": "entity.name.type.ultraviolet",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}
