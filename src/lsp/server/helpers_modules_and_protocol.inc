@@ -220,12 +220,6 @@ std::string HexDigest(std::uint64_t value) {
 std::string ResultIdForPathAndJsonArray(std::string_view kind,
                                         const std::filesystem::path& path,
                                         const llvm::json::Array& values) {
-  std::string serialized;
-  llvm::raw_string_ostream stream(serialized);
-  llvm::json::Array copy(values);
-  stream << llvm::json::Value(std::move(copy));
-  stream.flush();
-
   std::uint64_t hash = 1469598103934665603ull;
   const auto mix = [&](std::string_view text) {
     for (const unsigned char ch : text) {
@@ -237,7 +231,18 @@ std::string ResultIdForPathAndJsonArray(std::string_view kind,
   mix("\n");
   mix(tooling::PathKey(path));
   mix("\n");
-  mix(serialized);
+  // Hash each element individually into a reused buffer instead of deep-copying
+  // and serializing the whole array. A record separator keeps element
+  // boundaries unambiguous so e.g. [1, 23] and [12, 3] hash differently.
+  std::string buffer;
+  for (const auto& value : values) {
+    buffer.clear();
+    llvm::raw_string_ostream stream(buffer);
+    stream << value;
+    stream.flush();
+    mix(buffer);
+    mix("\x1e");
+  }
   return HexDigest(hash);
 }
 
@@ -304,17 +309,49 @@ std::unordered_map<std::string, std::string> PreviousWorkspaceResultIds(
   return ids;
 }
 
-std::size_t SemanticTokenDataLength(const llvm::json::Object& tokens) {
-  const auto* data = tokens.getArray("data");
-  return data != nullptr ? data->size() : 0;
+std::vector<std::int64_t> SemanticTokenDataValues(const llvm::json::Array& data) {
+  std::vector<std::int64_t> values;
+  values.reserve(data.size());
+  for (const auto& value : data) {
+    values.push_back(value.getAsInteger().value_or(0));
+  }
+  return values;
 }
 
-llvm::json::Array SemanticTokenDataCopy(const llvm::json::Object& tokens) {
-  const auto* data = tokens.getArray("data");
-  if (data == nullptr) {
-    return llvm::json::Array();
+// Produces a minimal SemanticTokensDelta edit list by trimming the common
+// prefix and suffix between the previous and current token arrays, so an edit
+// that only touches part of a file does not retransmit the whole token set.
+llvm::json::Array SemanticTokenEdits(const std::vector<std::int64_t>& previous,
+                                     const std::vector<std::int64_t>& current) {
+  std::size_t prefix = 0;
+  const std::size_t shared = std::min(previous.size(), current.size());
+  while (prefix < shared && previous[prefix] == current[prefix]) {
+    ++prefix;
   }
-  return llvm::json::Array(*data);
+  std::size_t suffix = 0;
+  const std::size_t remaining = shared - prefix;
+  while (suffix < remaining &&
+         previous[previous.size() - 1 - suffix] ==
+             current[current.size() - 1 - suffix]) {
+    ++suffix;
+  }
+
+  llvm::json::Array edits;
+  const std::size_t delete_count = previous.size() - prefix - suffix;
+  const std::size_t insert_end = current.size() - suffix;
+  if (delete_count == 0 && prefix == insert_end) {
+    return edits;
+  }
+  llvm::json::Array inserted;
+  for (std::size_t i = prefix; i < insert_end; ++i) {
+    inserted.emplace_back(static_cast<std::int64_t>(current[i]));
+  }
+  llvm::json::Object edit;
+  edit["start"] = static_cast<std::int64_t>(prefix);
+  edit["deleteCount"] = static_cast<std::int64_t>(delete_count);
+  edit["data"] = std::move(inserted);
+  edits.emplace_back(std::move(edit));
+  return edits;
 }
 
 llvm::json::Object FileOperationFilter(std::string glob) {

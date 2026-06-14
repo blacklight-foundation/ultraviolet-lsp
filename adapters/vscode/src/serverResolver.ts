@@ -7,6 +7,7 @@ export interface ServerResolutionOptions {
     environmentPath?: string;
     platform?: NodeJS.Platform;
     isFile?: (filePath: string) => boolean;
+    pathVariable?: string;
 }
 
 export interface ServerResolution {
@@ -50,7 +51,32 @@ export function resolveServerPath(
             return { serverPath: candidate };
         }
     }
+
+    // Fall back to a PATH lookup so a developer with `uv-lsp` only on PATH is
+    // handled like the other editor adapters (neovim, zed, sublime, jetbrains).
+    const pathVariable = options.pathVariable ?? process.env.PATH ?? "";
+    for (const candidate of pathCandidates(pathVariable, platform)) {
+        if (isFileFn(candidate)) {
+            return { serverPath: candidate };
+        }
+    }
     return {};
+}
+
+export function pathCandidates(
+    pathVariable: string,
+    platform: NodeJS.Platform = process.platform
+): string[] {
+    const executable = platform === "win32" ? "uv-lsp.exe" : "uv-lsp";
+    const candidates: string[] = [];
+    for (const entry of pathVariable.split(path.delimiter)) {
+        const directory = entry.trim();
+        if (directory.length === 0) {
+            continue;
+        }
+        candidates.push(path.join(directory, executable));
+    }
+    return candidates;
 }
 
 export function serverCandidates(

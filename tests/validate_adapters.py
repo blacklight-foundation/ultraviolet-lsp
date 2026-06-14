@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+
+SEMVER_PREFIX = re.compile(r"^\d+\.\d+(\.\d+)?")
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +69,9 @@ def check_zed() -> None:
         raise AssertionError("Zed grammar must point at the local Tree-sitter grammar")
 
     cargo = load_toml("adapters/zed/Cargo.toml")
-    if cargo["dependencies"]["zed_extension_api"] != "0.7.0":
-        raise AssertionError("Zed extension API version drifted")
+    zed_api = str(cargo["dependencies"]["zed_extension_api"])
+    if not SEMVER_PREFIX.match(zed_api):
+        raise AssertionError(f"Zed extension API version is not a version: {zed_api!r}")
 
     language = load_toml("adapters/zed/languages/ultraviolet/config.toml")
     if language["name"] != "Ultraviolet" or language["path_suffixes"] != ["uv"]:
@@ -109,6 +114,7 @@ def check_sublime() -> None:
         "ULTRAVIOLET_LSP_SERVER",
         "ULTRAVIOLET_TARGET_PROFILE",
         "PluginStartError",
+        "bundled_server_candidates",
     )
     require_text(
         "adapters/sublime-text/Ultraviolet.sublime-syntax",
@@ -148,23 +154,66 @@ def check_jetbrains() -> None:
     if provider is None:
         raise AssertionError("JetBrains LSP support provider is missing")
 
+    # Check that the IntelliJ platform target and compatibility bound are
+    # declared without pinning the exact versions (which drift on every bump).
     require_text(
         "adapters/jetbrains/build.gradle.kts",
         "org.jetbrains.intellij.platform",
-        "intellijIdea(\"2026.1.3\")",
-        "sinceBuild = \"252.25557\"",
+        "intellijIdea(",
+        "sinceBuild =",
     )
     require_text(
         "adapters/jetbrains/src/main/kotlin/foundation/blacklight/ultraviolet/UltravioletLspServerSupportProvider.kt",
         "ProjectWideLspServerDescriptor",
         "GeneralCommandLine",
         '"--stdio"',
+        "--target-profile",
     )
     require_text(
         "adapters/jetbrains/src/main/kotlin/foundation/blacklight/ultraviolet/UltravioletServerResolver.kt",
         "ULTRAVIOLET_LSP_SERVER",
         "PathEnvironmentVariableUtil.findInPath",
         "LD_LIBRARY_PATH",
+        "resolveTargetProfile",
+        "ULTRAVIOLET_TARGET_PROFILE",
+    )
+
+
+def check_vscode() -> None:
+    manifest = load_json("adapters/vscode/package.json")
+    contributes = manifest.get("contributes", {})
+
+    languages = contributes.get("languages", [])
+    uv_language = next(
+        (language for language in languages if language.get("id") == "ultraviolet"),
+        None,
+    )
+    if uv_language is None or uv_language.get("extensions") != [".uv"]:
+        raise AssertionError("VS Code must register the ultraviolet language for .uv files")
+
+    grammars = contributes.get("grammars", [])
+    if not any(grammar.get("scopeName") == "source.ultraviolet" for grammar in grammars):
+        raise AssertionError("VS Code must contribute the source.ultraviolet grammar")
+
+    properties = contributes.get("configuration", {}).get("properties", {})
+    for required_property in (
+        "ultraviolet.languageServer.path",
+        "ultraviolet.languageServer.targetProfile",
+        "ultravioletLanguageServer.trace.server",
+    ):
+        if required_property not in properties:
+            raise AssertionError(f"VS Code must expose {required_property}")
+
+    require_text(
+        "adapters/vscode/src/extension.ts",
+        'language: "ultraviolet"',
+        '"--stdio"',
+        'configurationSection: "ultraviolet.languageServer"',
+    )
+    require_text(
+        "adapters/vscode/src/serverResolver.ts",
+        "ULTRAVIOLET_LSP_SERVER",
+        "pathCandidates",
     )
 
 
@@ -174,6 +223,7 @@ def main() -> int:
         check_zed,
         check_sublime,
         check_jetbrains,
+        check_vscode,
     ]
     for check in checks:
         check()

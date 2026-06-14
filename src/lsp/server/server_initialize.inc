@@ -10,6 +10,8 @@
       ClientSupportsLocationLinks(params, "typeDefinition");
   hierarchical_document_symbol_support_ =
       ClientSupportsHierarchicalDocumentSymbols(params);
+  workspace_edit_document_changes_support_ =
+      ClientSupportsWorkspaceEditDocumentChanges(params);
   completion_snippet_support_ =
       ClientSupportsCompletionSnippets(params);
   watched_files_dynamic_registration_ =
@@ -23,7 +25,7 @@
   code_lens_refresh_supported_ =
       ClientSupportsWorkspaceRefresh(params, "codeLens");
   diagnostic_refresh_supported_ =
-      ClientSupportsWorkspaceRefresh(params, "diagnostic");
+      ClientSupportsWorkspaceRefresh(params, "diagnostics");
   pending_workspace_configuration_request_id_.reset();
   if (params != nullptr) {
     if (const auto folders = params->getArray("workspaceFolders")) {
@@ -119,7 +121,7 @@
   capabilities["referencesProvider"] = true;
   capabilities["completionProvider"] = llvm::json::Object{
       {"resolveProvider", true},
-      {"triggerCharacters", llvm::json::Array{".", ":", "~", " "}},
+      {"triggerCharacters", llvm::json::Array{".", ":", "~"}},
   };
   capabilities["codeActionProvider"] = llvm::json::Object{
       {"codeActionKinds", llvm::json::Array{"quickfix"}},
@@ -157,6 +159,7 @@
 
   llvm::json::Object server_info;
   server_info["name"] = "uv-lsp";
+  server_info["version"] = ultraviolet::driver::GetVersionString();
 
   llvm::json::Object result;
   result["capabilities"] = std::move(capabilities);

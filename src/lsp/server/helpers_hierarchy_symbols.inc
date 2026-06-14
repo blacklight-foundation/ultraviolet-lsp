@@ -3,7 +3,10 @@ struct CallHierarchyCallGroup {
   llvm::json::Array ranges;
 };
 
-llvm::json::Object CallHierarchyItemForSymbol(
+// Call-hierarchy and type-hierarchy items share an identical wire shape, so a
+// single builder serves both `prepareCallHierarchy`/`prepareTypeHierarchy` and
+// their incoming/outgoing/super/sub responses.
+llvm::json::Object HierarchyItemForSymbol(
     const analysis::LanguageSymbolInfo& symbol,
     const std::string& text) {
   tooling::LineIndex index(text);
@@ -28,32 +31,7 @@ llvm::json::Object CallHierarchyItemForSymbol(
   return item;
 }
 
-llvm::json::Object TypeHierarchyItemForSymbol(
-    const analysis::LanguageSymbolInfo& symbol,
-    const std::string& text) {
-  tooling::LineIndex index(text);
-  const std::string uri = tooling::PathToFileUri(symbol.selection_range.file);
-
-  llvm::json::Object data;
-  data["symbolId"] = symbol.id;
-  data["uri"] = uri;
-
-  llvm::json::Object item;
-  item["name"] = symbol.name;
-  item["kind"] = static_cast<std::int64_t>(SymbolKindToLsp(symbol.kind));
-  if (!symbol.detail.empty()) {
-    item["detail"] = symbol.detail;
-  } else if (!symbol.qualified_name.empty()) {
-    item["detail"] = symbol.qualified_name;
-  }
-  item["uri"] = uri;
-  item["range"] = RangeJson(index.RangeFor(symbol.range));
-  item["selectionRange"] = RangeJson(index.RangeFor(symbol.selection_range));
-  item["data"] = std::move(data);
-  return item;
-}
-
-std::optional<std::string> CallHierarchySymbolId(
+std::optional<std::string> HierarchyItemSymbolId(
     const llvm::json::Object* params) {
   const auto* item = params != nullptr ? params->getObject("item") : nullptr;
   const auto* data = item != nullptr ? item->getObject("data") : nullptr;
@@ -63,37 +41,7 @@ std::optional<std::string> CallHierarchySymbolId(
   return GetString(*data, "symbolId");
 }
 
-std::optional<std::filesystem::path> CallHierarchyPath(
-    const llvm::json::Object* params) {
-  const auto* item = params != nullptr ? params->getObject("item") : nullptr;
-  if (item == nullptr) {
-    return std::nullopt;
-  }
-
-  std::optional<std::string> uri;
-  if (const auto* data = item->getObject("data")) {
-    uri = GetString(*data, "uri");
-  }
-  if (!uri.has_value()) {
-    uri = GetString(*item, "uri");
-  }
-  if (!uri.has_value()) {
-    return std::nullopt;
-  }
-  return tooling::FileUriToPath(*uri);
-}
-
-std::optional<std::string> TypeHierarchySymbolId(
-    const llvm::json::Object* params) {
-  const auto* item = params != nullptr ? params->getObject("item") : nullptr;
-  const auto* data = item != nullptr ? item->getObject("data") : nullptr;
-  if (data == nullptr) {
-    return std::nullopt;
-  }
-  return GetString(*data, "symbolId");
-}
-
-std::optional<std::filesystem::path> TypeHierarchyPath(
+std::optional<std::filesystem::path> HierarchyItemPath(
     const llvm::json::Object* params) {
   const auto* item = params != nullptr ? params->getObject("item") : nullptr;
   if (item == nullptr) {

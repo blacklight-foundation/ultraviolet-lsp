@@ -107,184 +107,67 @@ void LspServer::HandleRequest(const llvm::json::Object& message,
     SendResponse(id, nullptr);
     return;
   }
-  if (method == "textDocument/documentSymbol") {
-    SendResponse(id, HandleDocumentSymbol(params));
-    return;
-  }
-  if (method == "textDocument/hover") {
-    SendResponse(id, HandleHover(params));
-    return;
-  }
-  if (method == "textDocument/declaration") {
-    SendResponse(id, HandleDeclaration(params));
-    return;
-  }
-  if (method == "textDocument/definition") {
-    SendResponse(id, HandleDefinition(params));
-    return;
-  }
-  if (method == "textDocument/implementation") {
-    SendResponse(id, HandleImplementation(params));
-    return;
-  }
-  if (method == "textDocument/semanticTokens/full") {
-    SendResponse(id, HandleSemanticTokens(params));
-    return;
-  }
-  if (method == "textDocument/semanticTokens/full/delta") {
-    SendResponse(id, HandleSemanticTokensDelta(params));
-    return;
-  }
-  if (method == "textDocument/semanticTokens/range") {
-    SendResponse(id, HandleSemanticTokensRange(params));
-    return;
-  }
-  if (method == "textDocument/typeDefinition") {
-    SendResponse(id, HandleTypeDefinition(params));
-    return;
-  }
-  if (method == "textDocument/prepareTypeHierarchy") {
-    SendResponse(id, HandlePrepareTypeHierarchy(params));
-    return;
-  }
-  if (method == "typeHierarchy/supertypes") {
-    SendResponse(id, HandleTypeHierarchySupertypes(params));
-    return;
-  }
-  if (method == "typeHierarchy/subtypes") {
-    SendResponse(id, HandleTypeHierarchySubtypes(params));
-    return;
-  }
-  if (method == "textDocument/moniker") {
-    SendResponse(id, HandleMoniker(params));
-    return;
-  }
-  if (method == "textDocument/documentLink") {
-    SendResponse(id, HandleDocumentLink(params));
-    return;
-  }
-  if (method == "documentLink/resolve") {
-    SendResponse(id, HandleDocumentLinkResolve(params));
-    return;
-  }
-  if (method == "workspace/symbol") {
-    SendResponse(id, HandleWorkspaceSymbol(params));
-    return;
-  }
-  if (method == "workspaceSymbol/resolve") {
-    SendResponse(id, HandleWorkspaceSymbolResolve(params));
-    return;
-  }
-  if (method == "textDocument/documentHighlight") {
-    SendResponse(id, HandleDocumentHighlight(params));
-    return;
-  }
-  if (method == "textDocument/linkedEditingRange") {
-    SendResponse(id, HandleLinkedEditingRange(params));
-    return;
-  }
-  if (method == "textDocument/references") {
-    SendResponse(id, HandleReferences(params));
-    return;
-  }
-  if (method == "textDocument/completion") {
-    SendResponse(id, HandleCompletion(params));
-    return;
-  }
-  if (method == "completionItem/resolve") {
-    SendResponse(id, HandleCompletionItemResolve(params));
-    return;
-  }
-  if (method == "textDocument/diagnostic") {
-    SendResponse(id, HandleTextDocumentDiagnostic(params));
-    return;
-  }
-  if (method == "workspace/diagnostic") {
-    SendResponse(id, HandleWorkspaceDiagnostic(params));
-    return;
-  }
-  if (method == "workspace/willCreateFiles") {
-    SendResponse(id, HandleWillChangeFiles(params));
-    return;
-  }
-  if (method == "workspace/willRenameFiles") {
-    SendResponse(id, HandleWillChangeFiles(params));
-    return;
-  }
-  if (method == "workspace/willDeleteFiles") {
-    SendResponse(id, HandleWillChangeFiles(params));
-    return;
-  }
-  if (method == "textDocument/codeAction") {
-    SendResponse(id, HandleCodeAction(params));
-    return;
-  }
-  if (method == "codeAction/resolve") {
-    SendResponse(id, HandleCodeActionResolve(params));
-    return;
-  }
-  if (method == "textDocument/codeLens") {
-    SendResponse(id, HandleCodeLens(params));
-    return;
-  }
-  if (method == "codeLens/resolve") {
-    SendResponse(id, HandleCodeLensResolve(params));
-    return;
-  }
-  if (method == "textDocument/prepareRename") {
-    SendResponse(id, HandlePrepareRename(params));
-    return;
-  }
-  if (method == "textDocument/rename") {
-    SendResponse(id, HandleRename(params));
-    return;
-  }
-  if (method == "textDocument/signatureHelp") {
-    SendResponse(id, HandleSignatureHelp(params));
-    return;
-  }
-  if (method == "textDocument/inlayHint") {
-    SendResponse(id, HandleInlayHint(params));
-    return;
-  }
-  if (method == "inlayHint/resolve") {
-    SendResponse(id, HandleInlayHintResolve(params));
-    return;
-  }
-  if (method == "textDocument/foldingRange") {
-    SendResponse(id, HandleFoldingRange(params));
-    return;
-  }
-  if (method == "textDocument/selectionRange") {
-    SendResponse(id, HandleSelectionRange(params));
-    return;
-  }
-  if (method == "textDocument/willSaveWaitUntil") {
-    SendResponse(id, HandleWillSaveWaitUntil(params));
-    return;
-  }
-  if (method == "textDocument/formatting") {
-    SendResponse(id, HandleFormatting(params));
-    return;
-  }
-  if (method == "textDocument/rangeFormatting") {
-    SendResponse(id, HandleRangeFormatting(params));
-    return;
-  }
-  if (method == "textDocument/onTypeFormatting") {
-    SendResponse(id, HandleOnTypeFormatting(params));
-    return;
-  }
-  if (method == "textDocument/prepareCallHierarchy") {
-    SendResponse(id, HandlePrepareCallHierarchy(params));
-    return;
-  }
-  if (method == "callHierarchy/incomingCalls") {
-    SendResponse(id, HandleCallHierarchyIncomingCalls(params));
-    return;
-  }
-  if (method == "callHierarchy/outgoingCalls") {
-    SendResponse(id, HandleCallHierarchyOutgoingCalls(params));
+
+  using RequestHandler =
+      llvm::json::Value (LspServer::*)(const llvm::json::Object*);
+  static const std::unordered_map<std::string_view, RequestHandler> kHandlers = {
+      {"textDocument/documentSymbol", &LspServer::HandleDocumentSymbol},
+      {"textDocument/hover", &LspServer::HandleHover},
+      {"textDocument/declaration", &LspServer::HandleDeclaration},
+      {"textDocument/definition", &LspServer::HandleDefinition},
+      {"textDocument/implementation", &LspServer::HandleImplementation},
+      {"textDocument/semanticTokens/full", &LspServer::HandleSemanticTokens},
+      {"textDocument/semanticTokens/full/delta",
+       &LspServer::HandleSemanticTokensDelta},
+      {"textDocument/semanticTokens/range",
+       &LspServer::HandleSemanticTokensRange},
+      {"textDocument/typeDefinition", &LspServer::HandleTypeDefinition},
+      {"textDocument/prepareTypeHierarchy",
+       &LspServer::HandlePrepareTypeHierarchy},
+      {"typeHierarchy/supertypes", &LspServer::HandleTypeHierarchySupertypes},
+      {"typeHierarchy/subtypes", &LspServer::HandleTypeHierarchySubtypes},
+      {"textDocument/moniker", &LspServer::HandleMoniker},
+      {"textDocument/documentLink", &LspServer::HandleDocumentLink},
+      {"documentLink/resolve", &LspServer::HandleDocumentLinkResolve},
+      {"workspace/symbol", &LspServer::HandleWorkspaceSymbol},
+      {"workspaceSymbol/resolve", &LspServer::HandleWorkspaceSymbolResolve},
+      {"textDocument/documentHighlight", &LspServer::HandleDocumentHighlight},
+      {"textDocument/linkedEditingRange", &LspServer::HandleLinkedEditingRange},
+      {"textDocument/references", &LspServer::HandleReferences},
+      {"textDocument/completion", &LspServer::HandleCompletion},
+      {"completionItem/resolve", &LspServer::HandleCompletionItemResolve},
+      {"textDocument/diagnostic", &LspServer::HandleTextDocumentDiagnostic},
+      {"workspace/diagnostic", &LspServer::HandleWorkspaceDiagnostic},
+      {"workspace/willCreateFiles", &LspServer::HandleWillChangeFiles},
+      {"workspace/willRenameFiles", &LspServer::HandleWillChangeFiles},
+      {"workspace/willDeleteFiles", &LspServer::HandleWillChangeFiles},
+      {"textDocument/codeAction", &LspServer::HandleCodeAction},
+      {"codeAction/resolve", &LspServer::HandleCodeActionResolve},
+      {"textDocument/codeLens", &LspServer::HandleCodeLens},
+      {"codeLens/resolve", &LspServer::HandleCodeLensResolve},
+      {"textDocument/prepareRename", &LspServer::HandlePrepareRename},
+      {"textDocument/rename", &LspServer::HandleRename},
+      {"textDocument/signatureHelp", &LspServer::HandleSignatureHelp},
+      {"textDocument/inlayHint", &LspServer::HandleInlayHint},
+      {"inlayHint/resolve", &LspServer::HandleInlayHintResolve},
+      {"textDocument/foldingRange", &LspServer::HandleFoldingRange},
+      {"textDocument/selectionRange", &LspServer::HandleSelectionRange},
+      {"textDocument/willSaveWaitUntil", &LspServer::HandleWillSaveWaitUntil},
+      {"textDocument/formatting", &LspServer::HandleFormatting},
+      {"textDocument/rangeFormatting", &LspServer::HandleRangeFormatting},
+      {"textDocument/onTypeFormatting", &LspServer::HandleOnTypeFormatting},
+      {"textDocument/prepareCallHierarchy",
+       &LspServer::HandlePrepareCallHierarchy},
+      {"callHierarchy/incomingCalls",
+       &LspServer::HandleCallHierarchyIncomingCalls},
+      {"callHierarchy/outgoingCalls",
+       &LspServer::HandleCallHierarchyOutgoingCalls},
+  };
+
+  const auto handler =
+      kHandlers.find(std::string_view(method.data(), method.size()));
+  if (handler != kHandlers.end()) {
+    SendResponse(id, (this->*(handler->second))(params));
     return;
   }
 

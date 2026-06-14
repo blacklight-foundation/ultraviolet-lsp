@@ -51,6 +51,16 @@
           "type": "string",
           "default": "",
           "description": "Optional target profile read through LSP workspace configuration."
+        },
+        "ultravioletLanguageServer.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the communication between VS Code and the Ultraviolet language server."
         }
       }
     },

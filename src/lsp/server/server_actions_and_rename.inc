@@ -310,9 +310,12 @@ llvm::json::Value LspServer::HandlePrepareRename(
 }
 
 llvm::json::Value LspServer::HandleRename(const llvm::json::Object* params) {
+  if (params == nullptr) {
+    return llvm::json::Object{{"changes", llvm::json::Object()}};
+  }
   const auto path = PathFromTextDocument(params);
   const auto position = PositionParam(params);
-  if (!path.has_value() || !position.has_value() || params == nullptr) {
+  if (!path.has_value() || !position.has_value()) {
     return llvm::json::Object{{"changes", llvm::json::Object()}};
   }
   const auto new_name = GetString(*params, "newName");
@@ -349,6 +352,9 @@ llvm::json::Value LspServer::HandleRename(const llvm::json::Object* params) {
   }
 
   std::map<std::string, llvm::json::Array> changes_by_uri;
+  // Cache file text/index per file: a symbol commonly has many references in
+  // the same file, and re-reading + re-indexing per reference is O(refs*size).
+  std::unordered_map<std::string, tooling::LineIndex> index_by_file;
   for (const auto* ref :
        project->snapshot.language_service.ReferencesForSymbol(symbol->id,
                                                               true)) {
@@ -356,16 +362,51 @@ llvm::json::Value LspServer::HandleRename(const llvm::json::Object* params) {
       continue;
     }
     const std::filesystem::path file(ref->range.file);
-    const std::string file_text = TextForPath(file);
-    const auto rename_span =
-        RenameSpanForReference(file, file_text, *symbol, *ref);
-    if (!rename_span.has_value()) {
-      continue;
+    const std::string file_key = tooling::PathKey(file);
+    auto index_it = index_by_file.find(file_key);
+    if (index_it == index_by_file.end()) {
+      index_it =
+          index_by_file.emplace(file_key, tooling::LineIndex(TextForPath(file)))
+              .first;
     }
-    tooling::LineIndex file_index(file_text);
+    const tooling::LineIndex& file_index = index_it->second;
+    const auto rename_span =
+        RenameSpanForReference(file, file_index.text(), *symbol, *ref);
+    if (!rename_span.has_value()) {
+      // Refuse to emit a partial rename: renaming only some occurrences would
+      // silently produce broken code. Signal "nothing changed" instead.
+      return llvm::json::Object{{"changes", llvm::json::Object()}};
+    }
     const std::string uri = tooling::PathToFileUri(file);
     changes_by_uri[uri].emplace_back(
         TextEdit(file_index.RangeFor(*rename_span), *new_name));
+  }
+
+  // Prefer the versioned `documentChanges` shape when the client supports it so
+  // stale renames can be detected; otherwise fall back to the legacy `changes`
+  // map.
+  if (workspace_edit_document_changes_support_) {
+    llvm::json::Array document_changes;
+    for (auto& [uri, edits] : changes_by_uri) {
+      llvm::json::Object text_document;
+      text_document["uri"] = uri;
+      if (const auto file = tooling::FileUriToPath(uri)) {
+        if (const auto overlay = documents_.FindByPath(*file)) {
+          text_document["version"] = overlay->version;
+        } else {
+          text_document["version"] = nullptr;
+        }
+      } else {
+        text_document["version"] = nullptr;
+      }
+      llvm::json::Object entry;
+      entry["textDocument"] = std::move(text_document);
+      entry["edits"] = std::move(edits);
+      document_changes.emplace_back(std::move(entry));
+    }
+    llvm::json::Object result;
+    result["documentChanges"] = std::move(document_changes);
+    return result;
   }
 
   llvm::json::Object changes;

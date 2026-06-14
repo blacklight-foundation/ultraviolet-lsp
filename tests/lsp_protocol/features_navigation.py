@@ -268,6 +268,11 @@ def require_reference_lens_and_call_features(session, uri, source):
     )
     if len(highlights) < 2:
         raise RuntimeError(f"unexpected highlights: {highlights}")
+    highlight_kinds = {highlight.get("kind") for highlight in highlights}
+    if not highlight_kinds.issubset({2, 3}):
+        raise RuntimeError(f"document highlights used unexpected kinds: {highlights}")
+    if 3 not in highlight_kinds:
+        raise RuntimeError(f"document highlights omitted the write declaration: {highlights}")
 
     linked = require_success(
         session.request(

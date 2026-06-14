@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +26,7 @@
 #include "01_project/module_discovery.h"
 #include "02_source/lexer.h"
 #include "02_source/module_paths.h"
+#include "06_driver/version.h"
 #include "ultraviolet/lsp/diagnostic_adapter.h"
 #include "ultraviolet/lsp/protocol.h"
 #include "ultraviolet/lsp/semantic_tokens.h"

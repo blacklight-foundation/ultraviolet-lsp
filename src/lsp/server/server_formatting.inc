@@ -31,8 +31,11 @@
 
 llvm::json::Value LspServer::HandleSelectionRange(
     const llvm::json::Object* params) {
+  if (params == nullptr) {
+    return llvm::json::Array();
+  }
   const auto path = PathFromTextDocument(params);
-  if (!path.has_value() || params == nullptr) {
+  if (!path.has_value()) {
     return llvm::json::Array();
   }
   const auto* positions = params->getArray("positions");
@@ -116,7 +119,8 @@ llvm::json::Value LspServer::HandleFormatting(
 
   const std::string text = TextForPath(*path);
   tooling::LineIndex index(text);
-  const auto formatted = FormatUltravioletText(*path, text);
+  const auto formatted =
+      FormatUltravioletText(*path, text, FormatOptionsFromParams(params));
   if (!formatted.has_value() || *formatted == text) {
     return llvm::json::Array();
   }
@@ -150,7 +154,8 @@ llvm::json::Value LspServer::HandleRangeFormatting(
   if (!ValidatedByteOffsetsForRange(index, *range).has_value()) {
     return llvm::json::Array();
   }
-  const auto formatted = FormatUltravioletText(*path, text);
+  const auto formatted =
+      FormatUltravioletText(*path, text, FormatOptionsFromParams(params));
   if (!formatted.has_value() || *formatted == text) {
     return llvm::json::Array();
   }
@@ -172,7 +177,8 @@ llvm::json::Value LspServer::HandleRangeFormatting(
   const std::size_t end_offset = original_lines[end_line].end_offset;
   const std::string replacement =
       LineSliceText(formatted_lines, start_line, end_line);
-  if (replacement == text.substr(start_offset, end_offset - start_offset)) {
+  if (std::string_view(text).substr(start_offset, end_offset - start_offset) ==
+      replacement) {
     return llvm::json::Array();
   }
 
@@ -210,7 +216,8 @@ llvm::json::Value LspServer::HandleOnTypeFormatting(
   }
 
   const std::size_t line = position->line;
-  const auto formatted = FormatUltravioletText(*path, text);
+  const FormatOptions format_options = FormatOptionsFromParams(params);
+  const auto formatted = FormatUltravioletText(*path, text, format_options);
   if (formatted.has_value() && *formatted != text) {
     const std::vector<TextLine> formatted_lines = SplitTextLines(*formatted);
     if (formatted_lines.size() == original_lines.size()) {
@@ -243,7 +250,8 @@ llvm::json::Value LspServer::HandleOnTypeFormatting(
   }
   const std::vector<LineLayoutInfo> layout =
       BuildLineLayoutInfo(tokenized->tokens, index, original_lines.size());
-  const std::string indent = ExpectedIndentForLine(layout, line);
+  const std::string indent =
+      ExpectedIndentForLine(layout, line, format_options.indent_unit);
   if (indent == original.content) {
     return llvm::json::Array();
   }

@@ -120,6 +120,14 @@ bool SpanContains(const core::Span& outer, const core::Span& inner) {
          inner.end_offset <= outer.end_offset;
 }
 
+bool IsModulePathSeparator(const lexer::Token& token) {
+  if (token.kind != lexer::TokenKind::Operator &&
+      token.kind != lexer::TokenKind::Punctuator) {
+    return false;
+  }
+  return token.lexeme == "::" || token.lexeme == "." || token.lexeme == ":";
+}
+
 std::optional<core::Span> ModulePathSpanForDocumentLink(
     const std::vector<lexer::Token>& tokens,
     const core::Span& item_span,
@@ -145,12 +153,19 @@ std::optional<core::Span> ModulePathSpanForDocumentLink(
       for (++matched_index; matched_index < tokens.size(); ++matched_index) {
         const lexer::Token& token = tokens[matched_index];
         if (!SpanContains(item_span, token.span)) {
+          // Reached the end of the item without finding the next component:
+          // the written path does not match this AST path.
+          matched = false;
+          break;
+        }
+        // Only path separators (`::`, `.`, `:`) may appear between components;
+        // any other token means the next identifier is not a contiguous
+        // continuation of this module path.
+        if (IsModulePathSeparator(token)) {
           continue;
         }
-        if (token.kind != lexer::TokenKind::Identifier) {
-          continue;
-        }
-        if (token.lexeme != module_path[component_index]) {
+        if (token.kind != lexer::TokenKind::Identifier ||
+            token.lexeme != module_path[component_index]) {
           matched = false;
         } else {
           end_offset = token.span.end_offset;
@@ -159,6 +174,7 @@ std::optional<core::Span> ModulePathSpanForDocumentLink(
         break;
       }
       if (!found_component || !matched) {
+        matched = false;
         break;
       }
     }

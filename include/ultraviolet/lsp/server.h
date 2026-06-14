@@ -85,6 +85,10 @@ class LspServer {
   llvm::json::Value HandleSemanticTokensDelta(
       const llvm::json::Object* params);
   llvm::json::Value HandleSemanticTokensRange(const llvm::json::Object* params);
+  llvm::json::Object ComputeSemanticTokensResult(
+      const std::filesystem::path& path) const;
+  void StoreSemanticTokenResult(const std::string& result_id,
+                                const llvm::json::Array& data);
   llvm::json::Value HandleTypeDefinition(const llvm::json::Object* params);
   llvm::json::Value HandlePrepareTypeHierarchy(
       const llvm::json::Object* params);
@@ -198,6 +202,14 @@ class LspServer {
       const analysis::LanguageSymbolInfo& symbol,
       bool include_declaration) const;
 
+  // Threading model: all JSON-RPC messages are read and handled synchronously
+  // on the Run() thread; the only other thread is the analysis worker. State
+  // touched solely by request handling (documents_, the semantic-token result
+  // caches) is therefore unsynchronized by design. State shared with the worker
+  // (projects_by_root_ via state_mutex_, the pending/generation bookkeeping via
+  // analysis_mutex_) is mutex-guarded, and all socket writes go through
+  // output_mutex_. Moving request handling off the Run() thread would require
+  // revisiting these invariants.
   LspServerOptions server_options_;
   std::ofstream log_;
   StdioJsonRpc rpc_;
@@ -211,8 +223,8 @@ class LspServer {
   std::condition_variable analysis_cv_;
   std::deque<PendingAnalysis> pending_analyses_;
   std::unordered_map<std::string, std::uint64_t> analysis_generations_;
-  std::unordered_map<std::string, std::size_t>
-      semantic_token_lengths_by_result_id_;
+  std::unordered_map<std::string, std::vector<std::int64_t>>
+      semantic_token_data_by_result_id_;
   std::deque<std::string> semantic_token_result_id_order_;
   std::thread analysis_worker_;
   bool analysis_worker_stop_ = false;
@@ -224,6 +236,7 @@ class LspServer {
   bool implementation_link_support_ = false;
   bool type_definition_link_support_ = false;
   bool hierarchical_document_symbol_support_ = false;
+  bool workspace_edit_document_changes_support_ = false;
   bool completion_snippet_support_ = false;
   bool watched_files_dynamic_registration_ = false;
   bool workspace_configuration_supported_ = false;

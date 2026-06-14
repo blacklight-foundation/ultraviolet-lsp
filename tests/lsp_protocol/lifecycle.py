@@ -209,6 +209,145 @@ def require_oversized_frame_rejected(server):
         raise
 
 
+def require_semantic_token_delta_after_edit(server, root_uri, source_uri, source):
+    session = LspSession(server)
+    try:
+        initialize(session, root_uri)
+        wait_for_workspace_symbol(session, "add")
+        open_document(session, source_uri, source)
+        wait_for_diagnostic_publish(session, source_uri)
+
+        full = require_success(
+            session.request(
+                "textDocument/semanticTokens/full",
+                {"textDocument": text_document(source_uri)},
+            ),
+            "textDocument/semanticTokens/full",
+        )
+        result_id = full.get("resultId")
+        if not isinstance(result_id, str) or not result_id:
+            raise RuntimeError(f"semantic tokens omitted resultId: {full}")
+
+        edited = source.replace("useAdd", "useAddTokenEdited", 1)
+        change_document(session, source_uri, 2, edited)
+        wait_for_diagnostic_publish(session, source_uri)
+
+        delta = require_success(
+            session.request(
+                "textDocument/semanticTokens/full/delta",
+                {
+                    "textDocument": text_document(source_uri),
+                    "previousResultId": result_id,
+                },
+            ),
+            "textDocument/semanticTokens/full/delta",
+        )
+        if delta.get("resultId") == result_id:
+            raise RuntimeError(
+                f"semantic token delta resultId did not change after edit: {delta}"
+            )
+        edits = delta.get("edits")
+        if not isinstance(edits, list) or not edits:
+            raise RuntimeError(
+                f"expected a non-empty semantic token delta after an edit: {delta}"
+            )
+        first_edit = edits[0]
+        if (
+            not isinstance(first_edit.get("start"), int)
+            or not isinstance(first_edit.get("deleteCount"), int)
+            or not isinstance(first_edit.get("data"), list)
+        ):
+            raise RuntimeError(f"malformed semantic token delta edit: {delta}")
+        session.close()
+    except BaseException:
+        session.kill()
+        raise
+
+
+def require_large_document_handling(server):
+    with tempfile.TemporaryDirectory(prefix="uv-lsp-large-") as workspace:
+        root = Path(workspace).resolve()
+        source_root = root / "Source"
+        source_root.mkdir()
+        manifest = "\n".join(
+            [
+                "[[assembly]]",
+                'name = "LspLargeFixture"',
+                'kind = "library"',
+                'root = "Source"',
+                "",
+                "[build]",
+                "incremental = false",
+                "progress = false",
+                "",
+                "[toolchain]",
+                'target_profile = "x86_64-win64"',
+                "",
+            ]
+        )
+        (root / "Ultraviolet.toml").write_text(manifest, encoding="utf-8")
+        procedure_count = 300
+        large_source = (
+            "//! Large LSP fixture.\n\n"
+            + "\n\n".join(
+                f"public procedure large{index}() -> i32 {{\n    return {index}\n}}"
+                for index in range(procedure_count)
+            )
+            + "\n"
+        )
+        large_path = source_root / "Main.uv"
+        large_path.write_text(large_source, encoding="utf-8")
+        root_uri = root.as_uri()
+        large_uri = large_path.as_uri()
+
+        session = LspSession(server)
+        try:
+            initialize(session, root_uri)
+            wait_for_workspace_symbol(session, "large0")
+            open_document(session, large_uri, large_source)
+            wait_for_diagnostic_publish(session, large_uri)
+
+            symbols = request_document_symbols(session, large_uri)
+            names = {symbol.get("name") for symbol in symbols}
+            if "large0" not in names or f"large{procedure_count - 1}" not in names:
+                raise RuntimeError(
+                    f"large document outline was incomplete: {len(names)} symbols"
+                )
+
+            full = require_success(
+                session.request(
+                    "textDocument/semanticTokens/full",
+                    {"textDocument": text_document(large_uri)},
+                ),
+                "textDocument/semanticTokens/full (large)",
+            )
+            data = full.get("data", [])
+            if not data or len(data) % 5 != 0:
+                raise RuntimeError(
+                    f"large document produced malformed semantic tokens: {len(data)}"
+                )
+
+            range_tokens = require_success(
+                session.request(
+                    "textDocument/semanticTokens/range",
+                    {
+                        "textDocument": text_document(large_uri),
+                        "range": {
+                            "start": {"line": 0, "character": 0},
+                            "end": {"line": 12, "character": 0},
+                        },
+                    },
+                ),
+                "textDocument/semanticTokens/range (large)",
+            )
+            if not range_tokens.get("data"):
+                raise RuntimeError("large document range tokens were empty")
+            session.close()
+        except BaseException:
+            session.kill()
+            raise
+
+
 def require_empty_workspace_folders_root_uri_fallback(server, root_uri):
     session = LspSession(server)
     try:

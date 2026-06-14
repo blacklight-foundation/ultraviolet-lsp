@@ -24,6 +24,10 @@ private class UltravioletLspServerDescriptor(project: Project) :
 
     override fun createCommandLine(): GeneralCommandLine {
         val commandLine = GeneralCommandLine(UltravioletServerResolver.resolve(), "--stdio")
+        val targetProfile = UltravioletServerResolver.resolveTargetProfile()
+        if (targetProfile.isNotEmpty()) {
+            commandLine.addParameters("--target-profile", targetProfile)
+        }
         project.basePath?.let(commandLine::withWorkDirectory)
         UltravioletServerResolver.configureRuntimeEnvironment(commandLine)
         return commandLine

@@ -199,18 +199,39 @@ void AddToken(std::vector<SemanticToken>& out,
               const core::Span& span,
               int type_index,
               int modifiers) {
-  const tooling::LineRange range = index.RangeFor(span);
-  if (range.start.line != range.end.line ||
-      range.end.character <= range.start.character) {
-    return;
+  // The LSP semantic-tokens encoding requires every token to live on a single
+  // line, so a span covering several lines (multi-line string literals, block
+  // doc comments) is split into one token per line rather than dropped.
+  const std::string& text = index.text();
+  const std::size_t start_offset = std::min(span.start_offset, text.size());
+  const std::size_t end_offset = std::min(span.end_offset, text.size());
+  std::size_t segment_start = start_offset;
+  while (segment_start < end_offset) {
+    const std::size_t newline = text.find('\n', segment_start);
+    const bool ends_on_this_line =
+        newline == std::string::npos || newline >= end_offset;
+    std::size_t segment_end = ends_on_this_line ? end_offset : newline;
+    if (segment_end > segment_start && text[segment_end - 1] == '\r') {
+      --segment_end;
+    }
+    if (segment_end > segment_start) {
+      const tooling::LinePosition start = index.PositionAt(segment_start);
+      const tooling::LinePosition end = index.PositionAt(segment_end);
+      if (start.line == end.line && end.character > start.character) {
+        out.push_back(SemanticToken{
+            start.line,
+            start.character,
+            end.character - start.character,
+            type_index,
+            modifiers,
+        });
+      }
+    }
+    if (ends_on_this_line) {
+      break;
+    }
+    segment_start = newline + 1;
   }
-  out.push_back(SemanticToken{
-      range.start.line,
-      range.start.character,
-      range.end.character - range.start.character,
-      type_index,
-      modifiers,
-  });
 }
 
 bool PositionLess(tooling::LinePosition lhs, tooling::LinePosition rhs) {
@@ -257,9 +278,27 @@ llvm::json::Object SemanticTokensForRange(
   lexer::TokenizeDiagnosticResult tokenized =
       lexer::TokenizeWithDiagnostics(*loaded.source);
 
+  // For a range request, skip tokens wholly outside the requested span before
+  // the (comparatively expensive) classification / language-service lookups,
+  // so a viewport request does not pay full-document classification cost.
+  std::optional<std::pair<std::size_t, std::size_t>> range_bytes;
+  if (requested_range.has_value()) {
+    range_bytes = std::pair<std::size_t, std::size_t>{
+        index.ByteOffsetAt(requested_range->start),
+        index.ByteOffsetAt(requested_range->end)};
+  }
+  const auto outside_range = [&](const core::Span& span) {
+    return range_bytes.has_value() &&
+           (span.end_offset <= range_bytes->first ||
+            span.start_offset >= range_bytes->second);
+  };
+
   std::vector<SemanticToken> tokens;
   if (tokenized.output.has_value()) {
     for (const auto& token : tokenized.output->tokens) {
+      if (outside_range(token.span)) {
+        continue;
+      }
       const SemanticTokenClass token_class =
           ClassifyToken(path, token, snapshot);
       if (token_class.type.empty()) {
@@ -270,6 +309,9 @@ llvm::json::Object SemanticTokensForRange(
                token_class.modifiers);
     }
     for (const auto& doc : tokenized.output->docs) {
+      if (outside_range(doc.span)) {
+        continue;
+      }
       AddToken(tokens, index, doc.span, SemanticTokenTypeIndex("comment"),
                SemanticTokenModifierMask("documentation"));
     }

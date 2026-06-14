@@ -16,11 +16,7 @@
     if (!symbol->include_in_outline) {
       continue;
     }
-    if (hierarchical_document_symbol_support_) {
-      outline_symbols.push_back(symbol);
-    } else {
-      outline_symbols.push_back(symbol);
-    }
+    outline_symbols.push_back(symbol);
   }
   if (hierarchical_document_symbol_support_) {
     return HierarchicalDocumentSymbols(std::move(outline_symbols), index);
@@ -167,6 +163,11 @@ llvm::json::Value LspServer::HandleDefinition(
 
 llvm::json::Value LspServer::HandleImplementation(
     const llvm::json::Object* params) {
+  // Ultraviolet's language service exposes a single canonical declaration site
+  // per symbol, so declaration, definition, and implementation deliberately all
+  // resolve to that location. If the language service later distinguishes
+  // abstract members from their concrete implementors, this handler should be
+  // backed by a dedicated implementations query instead.
   return HandleResolvedSymbolLocation(params, false,
                                       implementation_link_support_);
 }

@@ -285,12 +285,26 @@ std::optional<std::string> ApplyContentChanges(
       return std::nullopt;
     }
 
-    tooling::LineIndex index(text);
-    const auto offsets = ValidatedByteOffsetsForRange(index, *range);
-    if (!offsets.has_value() || offsets->second > text.size()) {
+    // Reject changes whose line is outside the document (a malformed client
+    // request), but clamp an out-of-range *character* to the end of its line
+    // rather than dropping the edit. Clients legitimately address one past the
+    // end of a line (a common "to end of line" idiom), and silently dropping
+    // such an edit would desync the server's copy of the document with no way
+    // to recover. `ByteOffsetAt` performs the character clamping for us.
+    const std::size_t line_count =
+        static_cast<std::size_t>(
+            std::count(text.begin(), text.end(), '\n')) +
+        1;
+    if (range->start.line >= line_count || range->end.line >= line_count) {
       return std::nullopt;
     }
-    text.replace(offsets->first, offsets->second - offsets->first, *new_text);
+    tooling::LineIndex index(text);
+    std::size_t start = std::min(index.ByteOffsetAt(range->start), text.size());
+    std::size_t end = std::min(index.ByteOffsetAt(range->end), text.size());
+    if (end < start) {
+      end = start;
+    }
+    text.replace(start, end - start, *new_text);
   }
   return text;
 }

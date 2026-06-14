@@ -51,7 +51,11 @@ def resolve_server_path(context: OnPreStartContext) -> str:
             + environment_path
         )
 
-    discovered = shutil.which("uv-lsp")
+    for candidate in bundled_server_candidates():
+        if candidate.is_file():
+            return str(candidate)
+
+    discovered = shutil.which("uv-lsp") or shutil.which(server_executable_name())
     if discovered:
         return discovered
 
@@ -59,6 +63,21 @@ def resolve_server_path(context: OnPreStartContext) -> str:
         "Ultraviolet language server not found. Set server_path, "
         "ULTRAVIOLET_LSP_SERVER, or put uv-lsp on PATH."
     )
+
+
+def server_executable_name() -> str:
+    return "uv-lsp.exe" if sys.platform == "win32" else "uv-lsp"
+
+
+def bundled_server_candidates() -> list[Path]:
+    plugin_directory = Path(__file__).resolve().parent
+    repository_root = plugin_directory.parent.parent
+    name = server_executable_name()
+    return [
+        plugin_directory / "server" / name,
+        repository_root / "build" / "out" / "Release" / name,
+        repository_root / "build" / "out" / "Debug" / name,
+    ]
 
 
 def resolve_configured_server_path(configured: str) -> Optional[str]:

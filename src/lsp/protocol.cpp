@@ -94,7 +94,15 @@ int SemanticTokenTypeIndex(std::string_view token_type) {
       return static_cast<int>(i);
     }
   }
-  return SemanticTokenTypeIndex("variable");
+  // Fall back to "variable" without recursing (it is always present in the
+  // legend); compute its index directly to avoid an accidental infinite loop
+  // should the legend ever change.
+  for (std::size_t i = 0; i < types.size(); ++i) {
+    if (types[i] == "variable") {
+      return static_cast<int>(i);
+    }
+  }
+  return 0;
 }
 
 int SemanticTokenModifierMask(std::string_view token_modifier) {

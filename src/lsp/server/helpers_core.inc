@@ -6,14 +6,19 @@
 
 constexpr std::size_t kSemanticTokenResultCacheLimit = 128;
 
+// Coalescing window for project analyses: a burst of edits within this window
+// collapses into a single re-analysis instead of one per keystroke.
+constexpr int kAnalysisDebounceMilliseconds = 100;
+
 bool HasJsonRpcVersion(const llvm::json::Object& message) {
   const auto version = message.getString("jsonrpc");
   return version.has_value() && *version == "2.0";
 }
 
 bool IsJsonRpcRequestId(const llvm::json::Value& id) {
-  return id.getAsString().has_value() || id.getAsInteger().has_value() ||
-         id.getAsNull().has_value();
+  // JSON-RPC 2.0 ids are a string or a number. `null` is reserved for error
+  // responses to unparseable requests and is not a valid request id.
+  return id.getAsString().has_value() || id.getAsInteger().has_value();
 }
 
 std::optional<std::string> TextDocumentUri(const llvm::json::Object* params) {
@@ -81,11 +86,20 @@ std::optional<lexer::LexerOutput> TokenizeText(
 llvm::json::Object TextEdit(const tooling::LineRange& range,
                             std::string new_text);
 
+bool IsUtf8Continuation(unsigned char ch) {
+  return (ch & 0xC0) == 0x80;
+}
+
 std::optional<WordRange> WordAt(std::string_view text, std::size_t offset) {
   if (text.empty()) {
     return std::nullopt;
   }
   std::size_t pos = std::min(offset, text.size() - 1);
+  // Snap to a UTF-8 lead byte so a cursor that lands inside a multi-byte
+  // character never starts the scan mid-codepoint.
+  while (pos > 0 && IsUtf8Continuation(static_cast<unsigned char>(text[pos]))) {
+    --pos;
+  }
   if (!IsIdentByte(static_cast<unsigned char>(text[pos])) && pos > 0 &&
       IsIdentByte(static_cast<unsigned char>(text[pos - 1]))) {
     --pos;
@@ -211,9 +225,39 @@ std::string JoinTextLines(const std::vector<TextLine>& lines) {
   return out;
 }
 
+struct FormatOptions {
+  std::string indent_unit = "    ";  // four spaces, matching the default editor
+};
+
+std::string RepeatIndent(const std::string& unit, int depth) {
+  std::string out;
+  for (int i = 0; i < depth; ++i) {
+    out += unit;
+  }
+  return out;
+}
+
+FormatOptions FormatOptionsFromParams(const llvm::json::Object* params) {
+  FormatOptions options;
+  const auto* json = params != nullptr ? params->getObject("options") : nullptr;
+  if (json == nullptr) {
+    return options;
+  }
+  const bool insert_spaces = json->getBoolean("insertSpaces").value_or(true);
+  std::int64_t tab_size = GetInteger(*json, "tabSize").value_or(4);
+  if (tab_size <= 0) {
+    tab_size = 4;
+  }
+  options.indent_unit =
+      insert_spaces ? std::string(static_cast<std::size_t>(tab_size), ' ')
+                    : std::string("\t");
+  return options;
+}
+
 std::optional<std::string> FormatUltravioletText(
     const std::filesystem::path& path,
-    const std::string& text) {
+    const std::string& text,
+    const FormatOptions& options = FormatOptions{}) {
   const auto tokenized = TokenizeText(path, text);
   if (!tokenized.has_value()) {
     return std::nullopt;
@@ -238,7 +282,7 @@ std::optional<std::string> FormatUltravioletText(
       if (layout[line_index].starts_with_closing_brace && indent_depth > 0) {
         --indent_depth;
       }
-      line.content.assign(static_cast<std::size_t>(indent_depth) * 4, ' ');
+      line.content.assign(RepeatIndent(options.indent_unit, indent_depth));
       line.content.append(trimmed);
     }
     brace_depth = std::max(0, brace_depth + layout[line_index].brace_delta);
@@ -277,7 +321,8 @@ std::string LineSliceText(const std::vector<TextLine>& lines,
 }
 
 std::string ExpectedIndentForLine(const std::vector<LineLayoutInfo>& layout,
-                                  std::size_t line) {
+                                  std::size_t line,
+                                  const std::string& indent_unit = "    ") {
   int brace_depth = 0;
   for (std::size_t index = 0; index < line && index < layout.size(); ++index) {
     brace_depth = std::max(0, brace_depth + layout[index].brace_delta);
@@ -286,6 +331,6 @@ std::string ExpectedIndentForLine(const std::vector<LineLayoutInfo>& layout,
       brace_depth > 0) {
     --brace_depth;
   }
-  return std::string(static_cast<std::size_t>(brace_depth) * 4, ' ');
+  return RepeatIndent(indent_unit, brace_depth);
 }
 

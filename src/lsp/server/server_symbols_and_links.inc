@@ -211,6 +211,10 @@ llvm::json::Value LspServer::HandleDocumentHighlight(
   if (symbol == nullptr) {
     return llvm::json::Array();
   }
+  // DocumentHighlightKind: Text=1, Read=2, Write=3. The declaration site is the
+  // write; every other occurrence is a read.
+  constexpr std::int64_t kHighlightRead = 2;
+  constexpr std::int64_t kHighlightWrite = 3;
   llvm::json::Array highlights;
   for (const auto* ref :
        project->snapshot.language_service.ReferencesForSymbol(symbol->id, true)) {
@@ -219,13 +223,15 @@ llvm::json::Value LspServer::HandleDocumentHighlight(
     }
     llvm::json::Object highlight;
     highlight["range"] = RangeJson(index.RangeFor(ref->range));
-    highlight["kind"] = static_cast<std::int64_t>(1);
+    highlight["kind"] =
+        ref->is_declaration ? kHighlightWrite : kHighlightRead;
     highlights.emplace_back(std::move(highlight));
   }
   if (highlights.empty() && reference != nullptr) {
     llvm::json::Object highlight;
     highlight["range"] = RangeJson(index.RangeFor(reference->range));
-    highlight["kind"] = static_cast<std::int64_t>(1);
+    highlight["kind"] =
+        reference->is_declaration ? kHighlightWrite : kHighlightRead;
     highlights.emplace_back(std::move(highlight));
   }
   return highlights;

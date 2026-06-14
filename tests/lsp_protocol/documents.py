@@ -58,7 +58,7 @@ def initialize(
                         "codeLens": {
                             "refreshSupport": True,
                         },
-                        "diagnostic": {
+                        "diagnostics": {
                             "refreshSupport": True,
                         },
                         "didChangeWatchedFiles": {

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import test from "node:test";
 
 import {
+    pathCandidates,
     resolveServerPath,
     serverCandidates,
     serverEnvironment,
@@ -70,6 +71,32 @@ test("resolveServerPath falls back to bundled server when explicit paths are uns
 
     assert.equal(result.serverPath, bundled);
     assert.equal(result.error, undefined);
+});
+
+test("resolveServerPath falls back to a PATH lookup when nothing else matches", () => {
+    const extensionPath = path.join("repo", "adapters", "vscode");
+    const binDirectory = path.join("opt", "uv", "bin");
+    const onPath = path.join(binDirectory, "uv-lsp");
+    const result = resolveServerPath({
+        extensionPath,
+        platform: "linux",
+        pathVariable: [path.join("usr", "bin"), binDirectory].join(path.delimiter),
+        isFile: filePredicate([onPath]),
+    });
+
+    assert.equal(result.serverPath, onPath);
+    assert.equal(result.error, undefined);
+});
+
+test("pathCandidates uses the platform executable name and PATH entries", () => {
+    const candidates = pathCandidates(
+        ["a", "b"].join(path.delimiter),
+        "win32"
+    );
+    assert.deepEqual(candidates, [
+        path.join("a", "uv-lsp.exe"),
+        path.join("b", "uv-lsp.exe"),
+    ]);
 });
 
 test("serverEnvironment prepends Linux runtime library directory", () => {

@@ -62,27 +62,37 @@ llvm::json::Array HierarchicalDocumentSymbols(
   std::vector<std::vector<std::size_t>> children(symbols.size());
   std::vector<std::size_t> roots;
 
-  for (std::size_t symbol_index = 0; symbol_index < symbols.size();
-       ++symbol_index) {
-    std::optional<std::size_t> parent_index;
-    for (std::size_t candidate_index = 0; candidate_index < symbols.size();
-         ++candidate_index) {
-      if (candidate_index == symbol_index ||
-          !SpanStrictlyContains(symbols[candidate_index]->range,
-                                symbols[symbol_index]->range)) {
-        continue;
-      }
-      if (!parent_index.has_value() ||
-          SpanStrictlyContains(symbols[*parent_index]->range,
-                               symbols[candidate_index]->range)) {
-        parent_index = candidate_index;
-      }
+  // Assign parents with a single stack walk in O(n log n) instead of the naive
+  // O(n^2) all-pairs scan: visit symbols outermost-first (by start ascending,
+  // then end descending) so the top of the stack is always the innermost open
+  // enclosing symbol.
+  std::vector<std::size_t> order(symbols.size());
+  for (std::size_t i = 0; i < symbols.size(); ++i) {
+    order[i] = i;
+  }
+  std::sort(order.begin(), order.end(),
+            [&](std::size_t lhs, std::size_t rhs) {
+              const core::Span& a = symbols[lhs]->range;
+              const core::Span& b = symbols[rhs]->range;
+              if (a.start_offset != b.start_offset) {
+                return a.start_offset < b.start_offset;
+              }
+              return a.end_offset > b.end_offset;
+            });
+
+  std::vector<std::size_t> stack;
+  for (const std::size_t symbol_index : order) {
+    while (!stack.empty() &&
+           !SpanStrictlyContains(symbols[stack.back()]->range,
+                                 symbols[symbol_index]->range)) {
+      stack.pop_back();
     }
-    if (parent_index.has_value()) {
-      children[*parent_index].push_back(symbol_index);
-    } else {
+    if (stack.empty()) {
       roots.push_back(symbol_index);
+    } else {
+      children[stack.back()].push_back(symbol_index);
     }
+    stack.push_back(symbol_index);
   }
 
   llvm::json::Array items;

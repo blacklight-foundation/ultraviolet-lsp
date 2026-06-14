@@ -42,6 +42,14 @@ object UltravioletServerResolver {
         )
     }
 
+    fun resolveTargetProfile(): String {
+        val configured = UltravioletSettings.instance.state.targetProfile.trim()
+        if (configured.isNotEmpty()) {
+            return configured
+        }
+        return System.getenv("ULTRAVIOLET_TARGET_PROFILE")?.trim().orEmpty()
+    }
+
     fun configureRuntimeEnvironment(commandLine: GeneralCommandLine) {
         if (SystemInfo.isWindows) {
             return

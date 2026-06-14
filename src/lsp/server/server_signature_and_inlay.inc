@@ -32,30 +32,75 @@ llvm::json::Value LspServer::HandleSignatureHelp(
     return nullptr;
   }
 
-  llvm::json::Array parameters;
-  for (const auto& parameter : symbol->parameters) {
-    llvm::json::Object item;
-    item["label"] = parameter.label;
-    parameters.emplace_back(std::move(item));
+  // Gather overloads: callable symbols that share the resolved symbol's
+  // qualified name. The resolved symbol is always listed first so it remains
+  // the default signature.
+  std::vector<const analysis::LanguageSymbolInfo*> overloads{symbol};
+  if (!symbol->qualified_name.empty()) {
+    std::unordered_set<std::string> seen_labels{symbol->signature_label};
+    for (const auto& candidate : project->snapshot.language_service.Symbols()) {
+      if (&candidate == symbol || !IsCallableSymbolKind(candidate.kind) ||
+          candidate.signature_label.empty() ||
+          candidate.qualified_name != symbol->qualified_name ||
+          !seen_labels.insert(candidate.signature_label).second) {
+        continue;
+      }
+      overloads.push_back(&candidate);
+    }
   }
 
-  llvm::json::Object signature;
-  signature["label"] = symbol->signature_label;
-  signature["parameters"] = std::move(parameters);
-  if (!symbol->documentation.empty()) {
-    signature["documentation"] = llvm::json::Object{
-        {"kind", "markdown"},
-        {"value", symbol->documentation},
-    };
+  llvm::json::Array signatures;
+  for (const auto* overload : overloads) {
+    llvm::json::Array parameters;
+    for (const auto& parameter : overload->parameters) {
+      parameters.emplace_back(llvm::json::Object{{"label", parameter.label}});
+    }
+    llvm::json::Object signature;
+    signature["label"] = overload->signature_label;
+    signature["parameters"] = std::move(parameters);
+    if (!overload->documentation.empty()) {
+      signature["documentation"] = llvm::json::Object{
+          {"kind", "markdown"},
+          {"value", overload->documentation},
+      };
+    }
+    signatures.emplace_back(std::move(signature));
   }
 
+  // Pick the first overload that can hold the active argument, defaulting to the
+  // resolved symbol; preserve the client's selection across a retrigger.
+  std::size_t active_signature = 0;
+  for (std::size_t i = 0; i < overloads.size(); ++i) {
+    if (overloads[i]->parameters.size() > context->active_parameter) {
+      active_signature = i;
+      break;
+    }
+  }
+  if (const auto* signature_context =
+          params != nullptr ? params->getObject("context") : nullptr) {
+    if (signature_context->getBoolean("isRetrigger").value_or(false)) {
+      if (const auto* active_help =
+              signature_context->getObject("activeSignatureHelp")) {
+        if (const auto previous = GetInteger(*active_help, "activeSignature")) {
+          if (*previous >= 0 &&
+              static_cast<std::size_t>(*previous) < overloads.size()) {
+            active_signature = static_cast<std::size_t>(*previous);
+          }
+        }
+      }
+    }
+  }
+
+  const analysis::LanguageSymbolInfo& active_symbol =
+      *overloads[active_signature];
   const std::size_t active =
-      symbol->parameters.empty()
+      active_symbol.parameters.empty()
           ? 0
-          : std::min(context->active_parameter, symbol->parameters.size() - 1);
+          : std::min(context->active_parameter,
+                     active_symbol.parameters.size() - 1);
   llvm::json::Object result;
-  result["signatures"] = llvm::json::Array{std::move(signature)};
-  result["activeSignature"] = static_cast<std::int64_t>(0);
+  result["signatures"] = std::move(signatures);
+  result["activeSignature"] = static_cast<std::int64_t>(active_signature);
   result["activeParameter"] = static_cast<std::int64_t>(active);
   return result;
 }

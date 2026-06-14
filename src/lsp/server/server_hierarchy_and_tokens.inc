@@ -24,14 +24,14 @@
 
   llvm::json::Array result;
   result.emplace_back(
-      CallHierarchyItemForSymbol(*symbol, TextForPath(symbol->range.file)));
+      HierarchyItemForSymbol(*symbol, TextForPath(symbol->range.file)));
   return result;
 }
 
 llvm::json::Value LspServer::HandleCallHierarchyIncomingCalls(
     const llvm::json::Object* params) {
-  const auto symbol_id = CallHierarchySymbolId(params);
-  const auto path = CallHierarchyPath(params);
+  const auto symbol_id = HierarchyItemSymbolId(params);
+  const auto path = HierarchyItemPath(params);
   if (!symbol_id.has_value() || !path.has_value()) {
     return llvm::json::Array();
   }
@@ -47,6 +47,7 @@ llvm::json::Value LspServer::HandleCallHierarchyIncomingCalls(
   }
 
   std::map<std::string, CallHierarchyCallGroup> calls_by_caller;
+  std::unordered_map<std::string, tooling::LineIndex> index_by_file;
   for (const auto* reference :
        project->snapshot.language_service.ReferencesForSymbol(target->id,
                                                               false)) {
@@ -60,10 +61,16 @@ llvm::json::Value LspServer::HandleCallHierarchyIncomingCalls(
     }
 
     const std::filesystem::path file(reference->range.file);
-    tooling::LineIndex index(TextForPath(file));
+    const std::string file_key = tooling::PathKey(file);
+    auto index_it = index_by_file.find(file_key);
+    if (index_it == index_by_file.end()) {
+      index_it =
+          index_by_file.emplace(file_key, tooling::LineIndex(TextForPath(file)))
+              .first;
+    }
     CallHierarchyCallGroup& group = calls_by_caller[caller->id];
     group.symbol = caller;
-    group.ranges.emplace_back(RangeJson(index.RangeFor(reference->range)));
+    group.ranges.emplace_back(RangeJson(index_it->second.RangeFor(reference->range)));
   }
 
   llvm::json::Array result;
@@ -73,7 +80,7 @@ llvm::json::Value LspServer::HandleCallHierarchyIncomingCalls(
       continue;
     }
     llvm::json::Object call;
-    call["from"] = CallHierarchyItemForSymbol(
+    call["from"] = HierarchyItemForSymbol(
         *group.symbol, TextForPath(group.symbol->range.file));
     call["fromRanges"] = std::move(group.ranges);
     result.emplace_back(std::move(call));
@@ -83,8 +90,8 @@ llvm::json::Value LspServer::HandleCallHierarchyIncomingCalls(
 
 llvm::json::Value LspServer::HandleCallHierarchyOutgoingCalls(
     const llvm::json::Object* params) {
-  const auto symbol_id = CallHierarchySymbolId(params);
-  const auto path = CallHierarchyPath(params);
+  const auto symbol_id = HierarchyItemSymbolId(params);
+  const auto path = HierarchyItemPath(params);
   if (!symbol_id.has_value() || !path.has_value()) {
     return llvm::json::Array();
   }
@@ -123,12 +130,47 @@ llvm::json::Value LspServer::HandleCallHierarchyOutgoingCalls(
       continue;
     }
     llvm::json::Object call;
-    call["to"] = CallHierarchyItemForSymbol(
+    call["to"] = HierarchyItemForSymbol(
         *group.symbol, TextForPath(group.symbol->range.file));
     call["fromRanges"] = std::move(group.ranges);
     result.emplace_back(std::move(call));
   }
   return result;
+}
+
+llvm::json::Object LspServer::ComputeSemanticTokensResult(
+    const std::filesystem::path& path) const {
+  const auto project = SnapshotForPath(path);
+  llvm::json::Object result =
+      project == nullptr
+          ? SemanticTokensFull(path, TextForPath(path),
+                               static_cast<const tooling::AnalysisSnapshot*>(
+                                   nullptr))
+          : SemanticTokensFull(path, TextForPath(path), &project->snapshot);
+  if (const auto* data = result.getArray("data")) {
+    result["resultId"] = SemanticTokensResultIdForPath(path, *data);
+  }
+  return result;
+}
+
+void LspServer::StoreSemanticTokenResult(const std::string& result_id,
+                                         const llvm::json::Array& data) {
+  // Maintain an LRU ordering so that an actively-requested result id is not
+  // evicted by unrelated files: on every touch the id moves to the back.
+  const auto order_it = std::find(semantic_token_result_id_order_.begin(),
+                                  semantic_token_result_id_order_.end(),
+                                  result_id);
+  if (order_it != semantic_token_result_id_order_.end()) {
+    semantic_token_result_id_order_.erase(order_it);
+  }
+  semantic_token_result_id_order_.push_back(result_id);
+  semantic_token_data_by_result_id_[result_id] = SemanticTokenDataValues(data);
+  while (semantic_token_result_id_order_.size() >
+         kSemanticTokenResultCacheLimit) {
+    semantic_token_data_by_result_id_.erase(
+        semantic_token_result_id_order_.front());
+    semantic_token_result_id_order_.pop_front();
+  }
 }
 
 llvm::json::Value LspServer::HandleSemanticTokens(
@@ -139,29 +181,10 @@ llvm::json::Value LspServer::HandleSemanticTokens(
     empty["data"] = llvm::json::Array();
     return empty;
   }
-  const auto project = SnapshotForPath(*path);
-  llvm::json::Object result;
-  if (project == nullptr) {
-    result = SemanticTokensFull(*path, TextForPath(*path),
-                                static_cast<const tooling::AnalysisSnapshot*>(
-                                    nullptr));
-  } else {
-    result = SemanticTokensFull(*path, TextForPath(*path), &project->snapshot);
-  }
-  const auto* data = result.getArray("data");
-  if (data != nullptr) {
-    const std::string result_id = SemanticTokensResultIdForPath(*path, *data);
-    result["resultId"] = result_id;
-    if (semantic_token_lengths_by_result_id_.find(result_id) ==
-        semantic_token_lengths_by_result_id_.end()) {
-      semantic_token_result_id_order_.push_back(result_id);
-    }
-    semantic_token_lengths_by_result_id_[result_id] = data->size();
-    while (semantic_token_result_id_order_.size() >
-           kSemanticTokenResultCacheLimit) {
-      semantic_token_lengths_by_result_id_.erase(
-          semantic_token_result_id_order_.front());
-      semantic_token_result_id_order_.pop_front();
+  llvm::json::Object result = ComputeSemanticTokensResult(*path);
+  if (const auto* data = result.getArray("data")) {
+    if (const auto result_id = GetString(result, "resultId")) {
+      StoreSemanticTokenResult(*result_id, *data);
     }
   }
   return result;
@@ -175,36 +198,38 @@ llvm::json::Value LspServer::HandleSemanticTokensDelta(
     delta["edits"] = llvm::json::Array();
     return delta;
   }
-
-  llvm::json::Value current_value = HandleSemanticTokens(params);
-  const auto* current = current_value.getAsObject();
-  if (current == nullptr) {
-    return current_value;
-  }
-  const auto current_result_id = GetString(*current, "resultId");
   const auto previous_result_id =
       params != nullptr ? GetString(*params, "previousResultId")
                         : std::nullopt;
-  if (!current_result_id.has_value() || !previous_result_id.has_value()) {
-    return current_value;
+
+  llvm::json::Object result = ComputeSemanticTokensResult(*path);
+  const auto* data = result.getArray("data");
+  const auto current_result_id = GetString(result, "resultId");
+  if (data == nullptr || !current_result_id.has_value()) {
+    return result;
+  }
+
+  // Capture the previous tokens before storing the new ones (storing may evict
+  // the previous entry under the cache limit).
+  std::optional<std::vector<std::int64_t>> previous;
+  if (previous_result_id.has_value()) {
+    const auto it =
+        semantic_token_data_by_result_id_.find(*previous_result_id);
+    if (it != semantic_token_data_by_result_id_.end()) {
+      previous = it->second;
+    }
+  }
+  const std::vector<std::int64_t> current = SemanticTokenDataValues(*data);
+  StoreSemanticTokenResult(*current_result_id, *data);
+
+  if (!previous.has_value()) {
+    // No cached baseline to diff against: fall back to the full token set.
+    return result;
   }
 
   llvm::json::Object delta;
   delta["resultId"] = *current_result_id;
-  llvm::json::Array edits;
-  if (*previous_result_id != *current_result_id) {
-    const auto previous_length =
-        semantic_token_lengths_by_result_id_.find(*previous_result_id);
-    if (previous_length == semantic_token_lengths_by_result_id_.end()) {
-      return current_value;
-    }
-    llvm::json::Object edit;
-    edit["start"] = static_cast<std::int64_t>(0);
-    edit["deleteCount"] = static_cast<std::int64_t>(previous_length->second);
-    edit["data"] = SemanticTokenDataCopy(*current);
-    edits.emplace_back(std::move(edit));
-  }
-  delta["edits"] = std::move(edits);
+  delta["edits"] = SemanticTokenEdits(*previous, current);
   return delta;
 }
 
@@ -300,14 +325,14 @@ llvm::json::Value LspServer::HandlePrepareTypeHierarchy(
 
   llvm::json::Array result;
   result.emplace_back(
-      TypeHierarchyItemForSymbol(*symbol, TextForPath(symbol->range.file)));
+      HierarchyItemForSymbol(*symbol, TextForPath(symbol->range.file)));
   return result;
 }
 
 llvm::json::Value LspServer::HandleTypeHierarchySupertypes(
     const llvm::json::Object* params) {
-  const auto symbol_id = TypeHierarchySymbolId(params);
-  const auto path = TypeHierarchyPath(params);
+  const auto symbol_id = HierarchyItemSymbolId(params);
+  const auto path = HierarchyItemPath(params);
   if (!symbol_id.has_value() || !path.has_value()) {
     return llvm::json::Array();
   }
@@ -334,7 +359,7 @@ llvm::json::Value LspServer::HandleTypeHierarchySupertypes(
     if (super_symbol == nullptr || !seen.insert(super_symbol->id).second) {
       continue;
     }
-    result.emplace_back(TypeHierarchyItemForSymbol(
+    result.emplace_back(HierarchyItemForSymbol(
         *super_symbol, TextForPath(super_symbol->range.file)));
   }
   return result;
@@ -342,8 +367,8 @@ llvm::json::Value LspServer::HandleTypeHierarchySupertypes(
 
 llvm::json::Value LspServer::HandleTypeHierarchySubtypes(
     const llvm::json::Object* params) {
-  const auto symbol_id = TypeHierarchySymbolId(params);
-  const auto path = TypeHierarchyPath(params);
+  const auto symbol_id = HierarchyItemSymbolId(params);
+  const auto path = HierarchyItemPath(params);
   if (!symbol_id.has_value() || !path.has_value()) {
     return llvm::json::Array();
   }
@@ -383,7 +408,7 @@ llvm::json::Value LspServer::HandleTypeHierarchySubtypes(
       if (subtype == nullptr || !seen.insert(subtype->id).second) {
         continue;
       }
-      result.emplace_back(TypeHierarchyItemForSymbol(
+      result.emplace_back(HierarchyItemForSymbol(
           *subtype,
           TextForPath(subtype->range.file)));
     }

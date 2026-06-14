@@ -66,26 +66,38 @@ llvm::json::Value LspServer::HandleCompletion(
     items.emplace_back(std::move(item));
   }
 
+  bool items_incomplete = false;
   if (project != nullptr) {
+    // Cap the number of symbol completions emitted so a context-free fallback
+    // cannot dump the entire project symbol table in one response; when capped
+    // the result is flagged incomplete so the client re-queries as it narrows.
+    constexpr std::size_t kMaxCompletionSymbols = 500;
     std::vector<const analysis::LanguageSymbolInfo*> completion_symbols;
-    if (path.has_value()) {
-      if (position.has_value() && completion_index.has_value() &&
-          completion_offset.has_value()) {
-        completion_symbols = project->snapshot.language_service.CompletionSymbols(
-            *path, *completion_offset);
-      }
+    if (completion_offset.has_value()) {
+      completion_symbols = project->snapshot.language_service.CompletionSymbols(
+          *path, *completion_offset);
     }
     if (completion_symbols.empty()) {
+      // No context-specific candidates: fall back to the whole symbol table.
+      // The list is returned in full (the client filters by what is typed), so
+      // it is marked incomplete to keep that filtering correct under the cap.
+      items_incomplete = true;
       for (const auto& symbol : project->snapshot.language_service.Symbols()) {
         completion_symbols.push_back(&symbol);
       }
     }
     std::unordered_set<std::string> seen;
     std::size_t symbol_ordinal = 0;
+    std::size_t emitted = 0;
     for (const auto* symbol : completion_symbols) {
       if (symbol == nullptr || !seen.insert(symbol->name).second) {
         continue;
       }
+      if (emitted >= kMaxCompletionSymbols) {
+        items_incomplete = true;
+        break;
+      }
+      ++emitted;
       llvm::json::Object item;
       item["label"] = symbol->name;
       item["kind"] =
@@ -117,7 +129,7 @@ llvm::json::Value LspServer::HandleCompletion(
   }
 
   llvm::json::Object result;
-  result["isIncomplete"] = false;
+  result["isIncomplete"] = items_incomplete;
   result["items"] = std::move(items);
   return result;
 }

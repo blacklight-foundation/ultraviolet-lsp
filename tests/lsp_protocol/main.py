@@ -67,6 +67,10 @@ def main(argv):
         require_exit_without_shutdown(server)
         require_oversized_frame_rejected(server)
         require_empty_workspace_folders_root_uri_fallback(server, root_uri)
+        require_semantic_token_delta_after_edit(
+            server, root_uri, source_uri, source
+        )
+        require_large_document_handling(server)
         require_protocol_lifecycle(server, root_uri, orphan_uri, orphan_source)
 
         session = LspSession(server)

@@ -31,10 +31,10 @@ TargetProfileSetting TargetProfileSettingFromSettings(
     return setting;
   }
 
-  if (CaptureTargetProfileString(
-          setting,
-          GetString(*settings, "ultraviolet.languageServer.targetProfile")) ||
-      CaptureTargetProfileString(setting, GetString(*settings, "targetProfile"))) {
+  // A `workspace/configuration` response for the "ultraviolet.languageServer"
+  // section arrives unwrapped, so the relevant key is a bare "targetProfile".
+  if (CaptureTargetProfileString(setting,
+                                 GetString(*settings, "targetProfile"))) {
     return setting;
   }
 
@@ -208,114 +208,74 @@ std::optional<core::Span> OriginSpanForPosition(
   return span;
 }
 
-bool ClientSupportsLocationLinks(const llvm::json::Object* params,
-                                 llvm::StringRef feature_name) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* text_document =
-      capabilities != nullptr ? capabilities->getObject("textDocument")
-                              : nullptr;
-  const auto* feature = text_document != nullptr
-                            ? text_document->getObject(feature_name)
-                            : nullptr;
-  if (feature == nullptr) {
+// Walks a chain of nested JSON objects (e.g. capabilities -> textDocument ->
+// completion), returning nullptr if any link is missing.
+const llvm::json::Object* NestedObject(
+    const llvm::json::Object* root,
+    std::initializer_list<llvm::StringRef> path) {
+  const llvm::json::Object* current = root;
+  for (const llvm::StringRef key : path) {
+    if (current == nullptr) {
+      return nullptr;
+    }
+    current = current->getObject(key);
+  }
+  return current;
+}
+
+// Reads a boolean capability flag at the end of a nested object path,
+// defaulting to false when any object in the path or the flag itself is absent.
+bool NestedBoolFlag(const llvm::json::Object* params,
+                    std::initializer_list<llvm::StringRef> path,
+                    llvm::StringRef flag) {
+  const llvm::json::Object* object = NestedObject(params, path);
+  if (object == nullptr) {
     return false;
   }
-  if (const auto value = feature->getBoolean("linkSupport")) {
-    return *value;
-  }
-  return false;
+  return object->getBoolean(flag).value_or(false);
+}
+
+bool ClientSupportsLocationLinks(const llvm::json::Object* params,
+                                 llvm::StringRef feature_name) {
+  return NestedBoolFlag(params, {"capabilities", "textDocument", feature_name},
+                        "linkSupport");
 }
 
 bool ClientSupportsHierarchicalDocumentSymbols(
     const llvm::json::Object* params) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* text_document =
-      capabilities != nullptr ? capabilities->getObject("textDocument")
-                              : nullptr;
-  const auto* document_symbol =
-      text_document != nullptr ? text_document->getObject("documentSymbol")
-                               : nullptr;
-  if (document_symbol == nullptr) {
-    return false;
-  }
-  if (const auto value =
-          document_symbol->getBoolean("hierarchicalDocumentSymbolSupport")) {
-    return *value;
-  }
-  return false;
+  return NestedBoolFlag(params,
+                        {"capabilities", "textDocument", "documentSymbol"},
+                        "hierarchicalDocumentSymbolSupport");
 }
 
 bool ClientSupportsCompletionSnippets(const llvm::json::Object* params) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* text_document =
-      capabilities != nullptr ? capabilities->getObject("textDocument")
-                              : nullptr;
-  const auto* completion =
-      text_document != nullptr ? text_document->getObject("completion")
-                               : nullptr;
-  const auto* completion_item =
-      completion != nullptr ? completion->getObject("completionItem")
-                            : nullptr;
-  if (completion_item == nullptr) {
-    return false;
-  }
-  if (const auto value = completion_item->getBoolean("snippetSupport")) {
-    return *value;
-  }
-  return false;
+  return NestedBoolFlag(
+      params,
+      {"capabilities", "textDocument", "completion", "completionItem"},
+      "snippetSupport");
 }
 
 bool ClientSupportsWatchedFileDynamicRegistration(
     const llvm::json::Object* params) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* workspace =
-      capabilities != nullptr ? capabilities->getObject("workspace") : nullptr;
-  const auto* watched_files =
-      workspace != nullptr ? workspace->getObject("didChangeWatchedFiles")
-                           : nullptr;
-  if (watched_files == nullptr) {
-    return false;
-  }
-  if (const auto value =
-          watched_files->getBoolean("dynamicRegistration")) {
-    return *value;
-  }
-  return false;
+  return NestedBoolFlag(
+      params, {"capabilities", "workspace", "didChangeWatchedFiles"},
+      "dynamicRegistration");
 }
 
 bool ClientSupportsWorkspaceConfiguration(const llvm::json::Object* params) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* workspace =
-      capabilities != nullptr ? capabilities->getObject("workspace") : nullptr;
-  if (workspace == nullptr) {
-    return false;
-  }
-  if (const auto value = workspace->getBoolean("configuration")) {
-    return *value;
-  }
-  return false;
+  return NestedBoolFlag(params, {"capabilities", "workspace"}, "configuration");
+}
+
+bool ClientSupportsWorkspaceEditDocumentChanges(
+    const llvm::json::Object* params) {
+  return NestedBoolFlag(params, {"capabilities", "workspace", "workspaceEdit"},
+                        "documentChanges");
 }
 
 bool ClientSupportsWorkspaceRefresh(const llvm::json::Object* params,
                                     llvm::StringRef capability) {
-  const auto* capabilities =
-      params != nullptr ? params->getObject("capabilities") : nullptr;
-  const auto* workspace =
-      capabilities != nullptr ? capabilities->getObject("workspace") : nullptr;
-  const auto* feature =
-      workspace != nullptr ? workspace->getObject(capability) : nullptr;
-  if (feature == nullptr) {
-    return false;
-  }
-  if (const auto value = feature->getBoolean("refreshSupport")) {
-    return *value;
-  }
-  return false;
+  return NestedBoolFlag(params, {"capabilities", "workspace", capability},
+                        "refreshSupport");
 }
 
 bool ClientAllowsUtf16PositionEncoding(const llvm::json::Object* params) {

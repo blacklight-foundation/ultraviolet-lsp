@@ -129,6 +129,29 @@ void LspServer::AnalysisWorkerLoop() {
           pending.generation < current->second) {
         continue;
       }
+
+      // Debounce: wait briefly for a newer revision of the same root so a burst
+      // of edits coalesces into a single analysis. If a newer generation lands
+      // during the window, drop this (now stale) revision and let the newer one
+      // run.
+      analysis_cv_.wait_for(
+          lock, std::chrono::milliseconds(kAnalysisDebounceMilliseconds),
+          [this, &pending]() {
+            if (analysis_worker_stop_) {
+              return true;
+            }
+            const auto latest = analysis_generations_.find(pending.root_key);
+            return latest != analysis_generations_.end() &&
+                   latest->second > pending.generation;
+          });
+      if (analysis_worker_stop_) {
+        return;
+      }
+      const auto latest = analysis_generations_.find(pending.root_key);
+      if (latest != analysis_generations_.end() &&
+          pending.generation < latest->second) {
+        continue;
+      }
     }
 
     auto project = std::make_shared<ProjectSnapshot>();
@@ -308,15 +331,20 @@ llvm::json::Array LspServer::ReferenceLocationsForSymbol(
   if (project == nullptr) {
     return locations;
   }
+  std::unordered_map<std::string, tooling::LineIndex> index_by_file;
   for (const auto* ref :
        project->snapshot.language_service.ReferencesForSymbol(
            symbol.id, include_declaration)) {
     const std::filesystem::path file(ref->range.file);
-    const std::string file_text = TextForPath(file);
-    tooling::LineIndex index(file_text);
+    const std::string key = tooling::PathKey(file);
+    auto it = index_by_file.find(key);
+    if (it == index_by_file.end()) {
+      it = index_by_file.emplace(key, tooling::LineIndex(TextForPath(file)))
+               .first;
+    }
     llvm::json::Object location;
     location["uri"] = tooling::PathToFileUri(file);
-    location["range"] = RangeJson(index.RangeFor(ref->range));
+    location["range"] = RangeJson(it->second.RangeFor(ref->range));
     locations.emplace_back(std::move(location));
   }
   return locations;

@@ -11,6 +11,7 @@ import com.intellij.openapi.components.Storage
 class UltravioletSettings : PersistentStateComponent<UltravioletSettings.State> {
     data class State(
         var serverPath: String = "",
+        var targetProfile: String = "",
     )
 
     private var currentState = State()
