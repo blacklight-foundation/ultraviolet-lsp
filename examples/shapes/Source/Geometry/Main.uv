@@ -1,0 +1,11 @@
+//! Geometry helpers for the Shapes sample library.
+
+/// Returns the area of a rectangle with the given dimensions.
+public procedure rectangleArea(width: i32, height: i32) -> i32 {
+    return width * height
+}
+
+/// Returns the perimeter of a rectangle with the given dimensions.
+public procedure rectanglePerimeter(width: i32, height: i32) -> i32 {
+    return (width + height) * 2
+}

@@ -1,0 +1,11 @@
+[[assembly]]
+name = "Shapes"
+kind = "library"
+root = "Source"
+
+[build]
+incremental = false
+progress = false
+
+[toolchain]
+target_profile = "x86_64-win64"

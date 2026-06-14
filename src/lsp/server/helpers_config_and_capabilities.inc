@@ -68,6 +68,24 @@ TargetProfileSetting TargetProfileSettingFromConfiguration(
   return TargetProfileSettingFromSettings(settings);
 }
 
+// The native target profile for the host the server runs on. Supplied to the
+// analyzer as a last-resort fallback so the language service still produces a
+// symbol index for projects that pin no target profile in their manifest and
+// receive none from the client. The analyzer still prefers an explicit setting
+// and then the manifest's own profile, so this never overrides a project's
+// declared target.
+project::TargetProfile HostDefaultTargetProfile() {
+#if defined(_WIN32)
+  return project::TargetProfile::X86_64Win64;
+#elif defined(__APPLE__)
+  return project::TargetProfile::AArch64Darwin;
+#elif defined(__aarch64__)
+  return project::TargetProfile::AArch64AAPCS64;
+#else
+  return project::TargetProfile::X86_64SysV;
+#endif
+}
+
 TargetProfileSetting TargetProfileSettingFromConfigurationResponse(
     const llvm::json::Object& message) {
   if (const auto* result_array = message.getArray("result")) {

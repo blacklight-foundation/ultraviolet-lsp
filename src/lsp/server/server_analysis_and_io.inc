@@ -68,6 +68,11 @@ void LspServer::ScheduleProjectAnalysis(
   tooling::ToolingAnalysisOptions options;
   options.project_root = tooling::NormalizePath(project_root);
   options.target_profile = server_options_.target_profile;
+  // Supply a host-default fallback so analysis never aborts at the "no target
+  // profile" check (which would leave the language service index empty and every
+  // index-backed feature dead). The analyzer still prefers an explicit setting
+  // and then the manifest's own profile over this fallback.
+  options.fallback_target_profile = HostDefaultTargetProfile();
   const auto overlays = OverlaysForRoot(options.project_root);
   const std::string root_key = tooling::PathKey(options.project_root);
 

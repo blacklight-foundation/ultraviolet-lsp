@@ -1,0 +1,50 @@
+//! Shapes is a small Ultraviolet library used to exercise the language server.
+
+using Geometry::rectangleArea
+using Geometry::{rectanglePerimeter}
+
+/// A rectangle described by its width and height.
+public record Rectangle {
+    public width: i32
+    public height: i32
+}
+
+/// A measurement report produced for a shape.
+public enum ShapeReport {
+    Empty
+    Measured(i32)
+}
+
+/// Builds a rectangle from a width and height.
+public procedure makeRectangle(width: i32, height: i32) -> Rectangle {
+    return Rectangle { width: width, height: height }
+}
+
+/// Produces an area report for a rectangle.
+public procedure describeRectangle(shape: Rectangle) -> ShapeReport {
+    let area: i32 = rectangleArea(shape.width, shape.height)
+    return ShapeReport::Measured(area)
+}
+
+/// Returns the reported area, or zero when the report is empty.
+public procedure reportArea(report: ShapeReport) -> i32 {
+    return if report is {
+        ShapeReport::Empty {
+            0
+        }
+        ShapeReport::Measured(area) {
+            area
+        }
+    }
+}
+
+/// Returns the perimeter of a rectangle.
+public procedure rectangleEdges(shape: Rectangle) -> i32 {
+    return rectanglePerimeter(shape.width, shape.height)
+}
+
+/// Demonstrates building and describing a rectangle.
+public procedure sampleReport() -> ShapeReport {
+    let shape: Rectangle = makeRectangle(3, 4)
+    return describeRectangle(shape)
+}
